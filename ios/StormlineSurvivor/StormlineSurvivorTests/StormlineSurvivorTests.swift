@@ -54,14 +54,24 @@ final class StormlineSurvivorTests: XCTestCase {
     }
 
     func testChapterDefinitionsProgressDifficulty() {
-        XCTAssertEqual(GameBalance.chapters.count, 3)
-        XCTAssertEqual(GameBalance.stage(for: 99).id, 3)
+        XCTAssertEqual(GameBalance.chapters.count, 4)
+        XCTAssertEqual(GameBalance.stage(for: 99).id, 4)
         XCTAssertGreaterThan(GameBalance.stage(for: 3).spawnScale, GameBalance.stage(for: 1).spawnScale)
         XCTAssertTrue(GameBalance.stage(for: 2).enemyTable.contains { $0.kind == .bulwark })
         XCTAssertTrue(GameBalance.stage(for: 3).enemyTable.contains { $0.kind == .wisp })
         XCTAssertLessThan(GameBalance.stage(for: 1).maxWaves, GameBalance.stage(for: 3).maxWaves)
         XCTAssertFalse(GameBalance.stage(for: 2).threatIntel.isEmpty)
         XCTAssertFalse(GameBalance.stage(for: 3).bossRule.isEmpty)
+    }
+
+    func testEndlessChapterIsLastAndNeverFinishesByTime() {
+        let endless = GameBalance.stage(for: 4)
+        XCTAssertTrue(endless.isEndless)
+        XCTAssertFalse(GameBalance.stage(for: 1).isEndless)
+        XCTAssertFalse(GameBalance.stage(for: 2).isEndless)
+        XCTAssertFalse(GameBalance.stage(for: 3).isEndless)
+        XCTAssertGreaterThan(endless.duration, 1_000_000)
+        XCTAssertGreaterThan(GameBalance.endlessBossHPGrowth, 0)
     }
 
     func testEarlyBalanceCurveIsForgiving() {
@@ -211,5 +221,61 @@ final class StormlineSurvivorTests: XCTestCase {
             ),
             "Relay maxed"
         )
+    }
+
+    func testLoadedRoundCyclesAndExposesTags() {
+        XCTAssertEqual(LoadedRound.kinetic.next(), .frost)
+        XCTAssertEqual(LoadedRound.frost.next(), .arc)
+        XCTAssertEqual(LoadedRound.arc.next(), .kinetic)
+        XCTAssertNil(LoadedRound.kinetic.addedTag)
+        XCTAssertEqual(LoadedRound.frost.addedTag, .frost)
+        XCTAssertEqual(LoadedRound.arc.addedTag, .arc)
+        XCTAssertGreaterThan(GameBalance.loadedRoundCooldown, 0)
+        XCTAssertLessThan(GameBalance.loadedRoundCooldown, 15)
+    }
+
+    func testBuildArchetypesCoverEveryUpgrade() {
+        XCTAssertEqual(UpgradeKind.cryoRounds.archetype, .frostBastion)
+        XCTAssertEqual(UpgradeKind.phaseBeam.archetype, .frostBastion)
+        XCTAssertEqual(UpgradeKind.plateWall.archetype, .frostBastion)
+        XCTAssertEqual(UpgradeKind.sentryDrone.archetype, .droneSwarm)
+        XCTAssertEqual(UpgradeKind.splitBarrel.archetype, .droneSwarm)
+        XCTAssertEqual(UpgradeKind.rapidCore.archetype, .droneSwarm)
+        XCTAssertEqual(UpgradeKind.hardSlugs.archetype, .stormMortar)
+        XCTAssertEqual(UpgradeKind.arcMortar.archetype, .stormMortar)
+        XCTAssertEqual(UpgradeKind.chainSpark.archetype, .stormMortar)
+        XCTAssertEqual(UpgradeKind.railTips.archetype, .shared)
+    }
+
+    func testDominantArchetypeRequiresThresholdAndBreaksTies() {
+        XCTAssertNil(GameBalance.dominantArchetype(levels: [:]))
+        XCTAssertNil(GameBalance.dominantArchetype(levels: [.cryoRounds: 1]))
+        XCTAssertEqual(GameBalance.dominantArchetype(levels: [.cryoRounds: 2]), .frostBastion)
+        XCTAssertEqual(GameBalance.dominantArchetype(levels: [.cryoRounds: 1, .plateWall: 1]), .frostBastion)
+        XCTAssertNil(GameBalance.dominantArchetype(levels: [.cryoRounds: 2, .sentryDrone: 2]))
+        XCTAssertEqual(GameBalance.dominantArchetype(levels: [.cryoRounds: 3, .sentryDrone: 2]), .frostBastion)
+        XCTAssertNil(GameBalance.dominantArchetype(levels: [.railTips: 6]))
+    }
+
+    func testHubVisibleTabsAreScopedToShippedSystems() {
+        XCTAssertEqual(HubTab.visibleTabs, [.battle, .shop])
+        XCTAssertTrue(HubTab.battle.isVisible)
+        XCTAssertTrue(HubTab.shop.isVisible)
+        XCTAssertFalse(HubTab.operatorDeck.isVisible)
+        XCTAssertFalse(HubTab.core.isVisible)
+        XCTAssertFalse(HubTab.base.isVisible)
+        XCTAssertFalse(HubTab.legion.isVisible)
+        XCTAssertFalse(HubTab.expedition.isVisible)
+        XCTAssertTrue(Set(HubTab.visibleTabs).isSubset(of: Set(HubTab.allCases)))
+    }
+
+    func testRareSignalCoreRollUsesDeclaredChance() {
+        XCTAssertGreaterThan(GameBalance.rareSignalCoreDropChance, 0)
+        XCTAssertLessThan(GameBalance.rareSignalCoreDropChance, 0.2)
+        XCTAssertGreaterThan(GameBalance.rareSignalCoreXPMultiplier, 1)
+        XCTAssertTrue(GameBalance.isRareSignalCoreRoll(0))
+        XCTAssertTrue(GameBalance.isRareSignalCoreRoll(GameBalance.rareSignalCoreDropChance - 0.001))
+        XCTAssertFalse(GameBalance.isRareSignalCoreRoll(GameBalance.rareSignalCoreDropChance))
+        XCTAssertFalse(GameBalance.isRareSignalCoreRoll(0.5))
     }
 }

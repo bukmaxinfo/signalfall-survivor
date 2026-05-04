@@ -10,6 +10,44 @@ enum DamageTag: Hashable {
     case beam
 }
 
+enum LoadedRound: CaseIterable, Hashable {
+    case kinetic
+    case frost
+    case arc
+
+    func next() -> LoadedRound {
+        switch self {
+        case .kinetic: return .frost
+        case .frost: return .arc
+        case .arc: return .kinetic
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .kinetic: return "K"
+        case .frost: return "F"
+        case .arc: return "A"
+        }
+    }
+
+    var addedTag: DamageTag? {
+        switch self {
+        case .kinetic: return nil
+        case .frost: return .frost
+        case .arc: return .arc
+        }
+    }
+
+    var color: SKColor {
+        switch self {
+        case .kinetic: return SKColor(white: 0.92, alpha: 1)
+        case .frost: return SKColor(red: 0.45, green: 0.85, blue: 1, alpha: 1)
+        case .arc: return SKColor(red: 1, green: 0.88, blue: 0.36, alpha: 1)
+        }
+    }
+}
+
 enum EnemyTrait: Hashable {
     case fast
     case armored
@@ -79,6 +117,10 @@ enum HubTab: String, CaseIterable, Hashable {
     case base
     case legion
     case expedition
+
+    static let visibleTabs: [HubTab] = [.battle, .shop]
+
+    var isVisible: Bool { Self.visibleTabs.contains(self) }
 
     var shortTitle: String {
         switch self {
@@ -157,6 +199,22 @@ enum HubTab: String, CaseIterable, Hashable {
     }
 }
 
+enum BuildArchetype: String, CaseIterable, Hashable {
+    case frostBastion
+    case droneSwarm
+    case stormMortar
+    case shared
+
+    var title: String {
+        switch self {
+        case .frostBastion: return "Frost Bastion"
+        case .droneSwarm: return "Drone Swarm"
+        case .stormMortar: return "Storm Mortar"
+        case .shared: return "Versatile"
+        }
+    }
+}
+
 enum UpgradeKind: CaseIterable, Hashable {
     case rapidCore
     case hardSlugs
@@ -168,6 +226,15 @@ enum UpgradeKind: CaseIterable, Hashable {
     case chainSpark
     case phaseBeam
     case plateWall
+
+    var archetype: BuildArchetype {
+        switch self {
+        case .cryoRounds, .phaseBeam, .plateWall: return .frostBastion
+        case .sentryDrone, .splitBarrel, .rapidCore: return .droneSwarm
+        case .hardSlugs, .arcMortar, .chainSpark: return .stormMortar
+        case .railTips: return .shared
+        }
+    }
 
     var title: String {
         switch self {
@@ -325,6 +392,8 @@ struct PlayerStats {
     var signalMagnet: CGFloat = 176
     var upgradeLevels: [UpgradeKind: Int] = [:]
     var synthesis: Set<SynthesisKind> = []
+    var loadedRound: LoadedRound = .kinetic
+    var loadedRoundCooldown: TimeInterval = 0
 
     func level(of upgrade: UpgradeKind) -> Int {
         upgradeLevels[upgrade, default: 0]
@@ -455,6 +524,7 @@ struct Pickup {
     var velocity: CGVector
     var value: Int
     var life: TimeInterval
+    var isRare: Bool = false
 }
 
 struct Particle {

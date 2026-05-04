@@ -20,6 +20,37 @@ struct StageDefinition: Equatable {
     let maxWaves: Int
     let spawnScale: Double
     let enemyTable: [StageEnemyRule]
+    let isEndless: Bool
+
+    init(
+        id: Int,
+        title: String,
+        briefing: String,
+        threatIntel: String,
+        bossName: String,
+        bossRule: String,
+        duration: TimeInterval,
+        waveDuration: TimeInterval,
+        bossAppearsAt: TimeInterval,
+        maxWaves: Int,
+        spawnScale: Double,
+        enemyTable: [StageEnemyRule],
+        isEndless: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.briefing = briefing
+        self.threatIntel = threatIntel
+        self.bossName = bossName
+        self.bossRule = bossRule
+        self.duration = duration
+        self.waveDuration = waveDuration
+        self.bossAppearsAt = bossAppearsAt
+        self.maxWaves = maxWaves
+        self.spawnScale = spawnScale
+        self.enemyTable = enemyTable
+        self.isEndless = isEndless
+    }
 }
 
 struct CounterFeedback: Equatable {
@@ -85,8 +116,31 @@ enum GameBalance {
                 StageEnemyRule(earliestWave: 3, kind: .bulwark, weight: 0.22),
                 StageEnemyRule(earliestWave: 4, kind: .wisp, weight: 0.28)
             ]
+        ),
+        StageDefinition(
+            id: 4,
+            title: "Endless Surge",
+            briefing: "The Static stops counting waves.",
+            threatIntel: "Bosses recur, each tougher than the last.",
+            bossName: "Recurring Echo",
+            bossRule: "Push your record.",
+            duration: .greatestFiniteMagnitude,
+            waveDuration: 22,
+            bossAppearsAt: 95,
+            maxWaves: 99,
+            spawnScale: 1.20,
+            enemyTable: [
+                StageEnemyRule(earliestWave: 1, kind: .walker, weight: 0.70),
+                StageEnemyRule(earliestWave: 1, kind: .skitter, weight: 0.45),
+                StageEnemyRule(earliestWave: 2, kind: .brute, weight: 0.36),
+                StageEnemyRule(earliestWave: 3, kind: .bulwark, weight: 0.28),
+                StageEnemyRule(earliestWave: 4, kind: .wisp, weight: 0.30)
+            ],
+            isEndless: true
         )
     ]
+
+    static let endlessBossHPGrowth: CGFloat = 0.45
 
     static let survivalDuration: TimeInterval = chapters[0].duration
     static let startingXPRequirement = 6
@@ -97,6 +151,28 @@ enum GameBalance {
     static let pickupAutoCollectMaxSpeed: CGFloat = 860
     static let testingSpeedMultipliers: [TimeInterval] = [1, 2, 4, 8, 16]
     static let shopSupplyDropScrap = 30
+    static let rareSignalCoreDropChance: Double = 0.05
+    static let rareSignalCoreXPMultiplier: Int = 4
+    static let archetypeCommitmentThreshold: Int = 2
+    static let archetypeBiasWeight: Int = 3
+    static let loadedRoundCooldown: TimeInterval = 5
+
+    static func isRareSignalCoreRoll(_ roll: Double) -> Bool {
+        roll < rareSignalCoreDropChance
+    }
+
+    static func dominantArchetype(levels: [UpgradeKind: Int]) -> BuildArchetype? {
+        var totals: [BuildArchetype: Int] = [:]
+        for (upgrade, level) in levels where level > 0 {
+            let arch = upgrade.archetype
+            guard arch != .shared else { continue }
+            totals[arch, default: 0] += level
+        }
+        let sorted = totals.sorted { $0.value > $1.value }
+        guard let top = sorted.first, top.value >= archetypeCommitmentThreshold else { return nil }
+        if sorted.count > 1, sorted[1].value == top.value { return nil }
+        return top.key
+    }
 
     static func stage(for chapter: Int) -> StageDefinition {
         let safeChapter = max(1, min(chapter, chapters.count))

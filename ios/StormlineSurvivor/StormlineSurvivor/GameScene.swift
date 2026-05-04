@@ -48,6 +48,7 @@ final class GameScene: SKScene {
     private var bossDefeated = false
     private var bossEnemyID: Int?
     private var bossWarningShown = false
+    private var endlessBossWave = 0
     private var bossWarningLaneX: CGFloat?
     private var bossWarningNode: SKNode?
     private var runRewardClaimed = false
@@ -103,12 +104,19 @@ final class GameScene: SKScene {
     private var operatorPulseIcon = SKSpriteNode(imageNamed: "IconOperatorPulse")
     private var operatorPulseLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
     private var testingSpeedLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+    private var loadedRoundBack = SKShapeNode()
+    private var loadedRoundLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+    private var loadedRoundCooldownLabel = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
 
     private var baseY: CGFloat { max(86, size.height * 0.105) }
     private var wallTopY: CGFloat { baseY + 44 }
     private var playerY: CGFloat { wallTopY + 48 }
     private var testingSpeedMultiplier: TimeInterval {
-        GameBalance.testingSpeedMultiplier(at: testingSpeedIndex)
+        #if DEBUG
+        return GameBalance.testingSpeedMultiplier(at: testingSpeedIndex)
+        #else
+        return 1
+        #endif
     }
 
     override init(size: CGSize = CGSize(width: 390, height: 844)) {
@@ -181,6 +189,7 @@ final class GameScene: SKScene {
         wave = min(currentStage.maxWaves, 1 + Int(elapsed / currentStage.waveDuration))
         bossTimer -= delta
         operatorPulseTimer = max(0, operatorPulseTimer - delta)
+        player.loadedRoundCooldown = max(0, player.loadedRoundCooldown - delta)
 
         updatePlayer(delta: delta)
         updateDrones(delta: delta)
@@ -276,6 +285,7 @@ private extension GameScene {
         bossWarningNode = nil
         runRewardClaimed = false
         relayFailsafeAvailable = true
+        endlessBossWave = 0
         wave = 1
         score = 0
         level = 1
@@ -362,6 +372,11 @@ private extension GameScene {
             return
         }
 
+        if action == "cycleRound" {
+            cycleLoadedRound()
+            return
+        }
+
         if action == "operatorPulse" {
             triggerOperatorPulse()
             return
@@ -384,7 +399,8 @@ private extension GameScene {
         }
 
         if action.hasPrefix("hub:"),
-           let tab = HubTab(rawValue: action.replacingOccurrences(of: "hub:", with: "")) {
+           let tab = HubTab(rawValue: action.replacingOccurrences(of: "hub:", with: "")),
+           tab.isVisible {
             selectedHubTab = tab
             showOpeningScene()
             return
@@ -699,9 +715,11 @@ private extension GameScene {
         restart.position = CGPoint(x: size.width - 30, y: size.height - 52)
         hudLayer.addChild(restart)
 
+        #if DEBUG
         let speedButton = makeTestingSpeedButton()
         speedButton.position = CGPoint(x: size.width - 48, y: wallTopY + 22)
         hudLayer.addChild(speedButton)
+        #endif
 
         let bossBarWidth = max(126, size.width - 44)
         bossMeterLabel = makeLabel("BOSS IN 00:00", size: 11, weight: "AvenirNext-DemiBold", color: SKColor(white: 0.78, alpha: 1))
@@ -724,6 +742,10 @@ private extension GameScene {
         let pulseButton = makeOperatorPulseButton()
         pulseButton.position = CGPoint(x: size.width - 48, y: wallTopY + 82)
         hudLayer.addChild(pulseButton)
+
+        let roundButton = makeLoadedRoundButton()
+        roundButton.position = CGPoint(x: 48, y: wallTopY + 82)
+        hudLayer.addChild(roundButton)
     }
 }
 
@@ -747,6 +769,7 @@ private extension GameScene {
         let muzzle = CGPoint(x: playerNode.position.x, y: playerNode.position.y + 88)
         var tags: Set<DamageTag> = [.kinetic]
         if player.frost > 0 { tags.insert(.frost) }
+        if let extra = player.loadedRound.addedTag { tags.insert(extra) }
         if stormLance {
             tags.formUnion([.arc, .beam])
         }
@@ -1026,6 +1049,20 @@ private extension GameScene {
     }
 
     func updateStageCompletion() {
+        if currentStage.isEndless {
+            if bossSpawned, bossDefeated {
+                endlessBossWave += 1
+                bossSpawned = false
+                bossDefeated = false
+                bossWarningShown = false
+                bossEnemyID = nil
+                bossWarningLaneX = nil
+                bossWarningNode?.removeFromParent()
+                bossWarningNode = nil
+                bossTimer = currentStage.bossAppearsAt
+            }
+            return
+        }
         guard bossSpawned, bossDefeated, elapsed >= currentStage.duration else { return }
         completeRun(victory: true)
     }
@@ -1202,14 +1239,18 @@ private extension GameScene {
 
         worldLayer.addChild(body)
 
+        let endlessBossMultiplier: CGFloat = (kind == .boss && currentStage.isEndless)
+            ? 1 + GameBalance.endlessBossHPGrowth * CGFloat(endlessBossWave)
+            : 1
+        let scaledHP = stats.hp * difficulty * endlessBossMultiplier
         enemies.append(
             Enemy(
                 id: nextEnemyID,
                 node: body,
                 healthFill: healthFill,
                 kind: kind,
-                hp: stats.hp * difficulty,
-                maxHP: stats.hp * difficulty,
+                hp: scaledHP,
+                maxHP: scaledHP,
                 speed: stats.speed * (1 + CGFloat(wave) * 0.018),
                 damage: stats.damage,
                 radius: radius,
@@ -1379,24 +1420,36 @@ private extension GameScene {
         floaters.append(FloatingText(node: label, life: 0.8))
     }
 
-    func spawnPickup(at point: CGPoint, value: Int) {
+    func spawnPickup(at point: CGPoint, value: Int, rare: Bool = false) {
+        let diamond: CGFloat = rare ? 15 : 11
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: 0, y: 11))
-        path.addLine(to: CGPoint(x: 11, y: 0))
-        path.addLine(to: CGPoint(x: 0, y: -11))
-        path.addLine(to: CGPoint(x: -11, y: 0))
+        path.move(to: CGPoint(x: 0, y: diamond))
+        path.addLine(to: CGPoint(x: diamond, y: 0))
+        path.addLine(to: CGPoint(x: 0, y: -diamond))
+        path.addLine(to: CGPoint(x: -diamond, y: 0))
         path.closeSubpath()
 
         let node = SKShapeNode(path: path)
         node.position = point
-        node.fillColor = SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 0.22)
-        node.strokeColor = SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 0.88)
-        node.glowWidth = 8
+        if rare {
+            node.fillColor = SKColor(red: 1, green: 0.79, blue: 0.32, alpha: 0.32)
+            node.strokeColor = SKColor(red: 1, green: 0.86, blue: 0.45, alpha: 1)
+            node.glowWidth = 16
+        } else {
+            node.fillColor = SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 0.22)
+            node.strokeColor = SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 0.88)
+            node.glowWidth = 8
+        }
         node.zPosition = 28
 
         let sprite = SKSpriteNode(imageNamed: "SignalCore")
-        sprite.size = CGSize(width: 34, height: 34)
+        sprite.size = rare ? CGSize(width: 46, height: 46) : CGSize(width: 34, height: 34)
         sprite.zPosition = 2
+        if rare {
+            sprite.color = SKColor(red: 1, green: 0.86, blue: 0.45, alpha: 1)
+            sprite.colorBlendFactor = 0.55
+            sprite.run(.repeatForever(.rotate(byAngle: .pi * 2, duration: 2.4)))
+        }
         node.addChild(sprite)
 
         worldLayer.addChild(node)
@@ -1406,7 +1459,8 @@ private extension GameScene {
                 node: node,
                 velocity: CGVector(dx: CGFloat.random(in: -35...35), dy: CGFloat.random(in: -10...55)),
                 value: value,
-                life: 8
+                life: 8,
+                isRare: rare
             )
         )
     }
@@ -1497,8 +1551,12 @@ private extension GameScene {
         } else {
             lastDownSoundAt = playThrottledSound("enemy_down.wav", lastPlayed: lastDownSoundAt, interval: 0.08)
         }
-        spawnPickup(at: enemy.node.position, value: enemy.xp)
-        addFloatingText("+\(enemy.xp)", at: CGPoint(x: enemy.node.position.x, y: enemy.node.position.y + enemy.radius + 8), color: SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 1))
+        let isRareDrop = enemy.kind != .boss && GameBalance.isRareSignalCoreRoll(Double.random(in: 0...1))
+        let pickupValue = isRareDrop ? enemy.xp * GameBalance.rareSignalCoreXPMultiplier : enemy.xp
+        spawnPickup(at: enemy.node.position, value: pickupValue, rare: isRareDrop)
+        let killText = isRareDrop ? "+\(pickupValue) GOLD" : "+\(enemy.xp)"
+        let killColor = isRareDrop ? SKColor(red: 1, green: 0.86, blue: 0.45, alpha: 1) : SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 1)
+        addFloatingText(killText, at: CGPoint(x: enemy.node.position.x, y: enemy.node.position.y + enemy.radius + 8), color: killColor)
 
         for _ in 0..<10 {
             spawnParticle(
@@ -1556,6 +1614,15 @@ private extension GameScene {
         addFloatingText("RELAY FAILSAFE", at: CGPoint(x: size.width / 2, y: wallTopY + 166), color: SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 1))
         addFloatingText("+\(Int(repair.rounded())) WALL", at: CGPoint(x: size.width / 2, y: wallTopY + 132), color: SKColor(red: 1, green: 0.79, blue: 0.32, alpha: 1))
         playSound("level_up.wav")
+        updateHUD()
+    }
+
+    func cycleLoadedRound() {
+        guard running, !pausedByUser, !upgradeOpen, !gameOver, !victory else { return }
+        guard player.loadedRoundCooldown <= 0 else { return }
+        player.loadedRound = player.loadedRound.next()
+        player.loadedRoundCooldown = GameBalance.loadedRoundCooldown
+        addFloatingText(player.loadedRound.label + " ROUND", at: CGPoint(x: 48, y: wallTopY + 122), color: player.loadedRound.color)
         updateHUD()
     }
 
@@ -1647,7 +1714,20 @@ private extension GameScene {
 
         var weighted = pool
         weighted.append(contentsOf: synthesisNeeds)
-        return Array(weighted.shuffled().prefix(3))
+
+        if let dominant = GameBalance.dominantArchetype(levels: player.upgradeLevels) {
+            let aligned = pool.filter { $0.archetype == dominant || $0.archetype == .shared }
+            for _ in 0..<GameBalance.archetypeBiasWeight {
+                weighted.append(contentsOf: aligned)
+            }
+        }
+
+        var picked: [UpgradeKind] = []
+        for upgrade in weighted.shuffled() where !picked.contains(upgrade) {
+            picked.append(upgrade)
+            if picked.count >= 3 { break }
+        }
+        return picked
     }
 
     func applyUpgrade(_ upgrade: UpgradeKind) {
@@ -1780,8 +1860,12 @@ private extension GameScene {
     }
 
     func updateHUD() {
-        let remaining = max(0, currentStage.duration - elapsed)
-        timeLabel.text = formatTime(remaining)
+        if currentStage.isEndless {
+            timeLabel.text = formatTime(elapsed)
+        } else {
+            let remaining = max(0, currentStage.duration - elapsed)
+            timeLabel.text = formatTime(remaining)
+        }
         waveLabel.text = "Wave \(wave)"
         scoreLabel.text = "Score \(score)"
         baseLabel.text = "Wall \(Int(ceil(baseHP)))/\(Int(baseMaxHP))"
@@ -1808,11 +1892,23 @@ private extension GameScene {
         xpProgressLabel.fontColor = xpReady ? SKColor(red: 1, green: 0.79, blue: 0.32, alpha: 1) : SKColor(white: 0.78, alpha: 1)
         xpProgressFill.path = CGPath(rect: CGRect(x: -xpBarWidth / 2, y: -2.5, width: xpBarWidth * xpPct, height: 5), transform: nil)
         xpProgressFill.fillColor = xpReady ? SKColor(red: 1, green: 0.79, blue: 0.32, alpha: 1) : SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 1)
+        #if DEBUG
         testingSpeedLabel.text = testingSpeedTitle()
         testingSpeedLabel.fontColor = testingSpeedIndex == 0 ? SKColor(white: 0.82, alpha: 1) : SKColor(red: 1, green: 0.79, blue: 0.32, alpha: 1)
+        #endif
 
         updateBossMeter(width: barWidth)
         updateOperatorPulseHUD()
+        updateLoadedRoundHUD()
+    }
+
+    func updateLoadedRoundHUD() {
+        let ready = player.loadedRoundCooldown <= 0
+        loadedRoundLabel.text = player.loadedRound.label
+        loadedRoundLabel.fontColor = ready ? player.loadedRound.color : player.loadedRound.color.withAlphaComponent(0.55)
+        loadedRoundBack.strokeColor = player.loadedRound.color.withAlphaComponent(ready ? 0.78 : 0.32)
+        loadedRoundCooldownLabel.text = ready ? "READY" : String(format: "%.0fs", player.loadedRoundCooldown)
+        loadedRoundCooldownLabel.fontColor = ready ? SKColor(red: 0.56, green: 0.95, blue: 0.31, alpha: 1) : SKColor(white: 0.66, alpha: 1)
     }
 
     func updateBossMeter(width: CGFloat) {
@@ -2019,7 +2115,7 @@ private extension GameScene {
         back.lineWidth = 2
         overlayLayer.addChild(back)
 
-        let tabs = HubTab.allCases
+        let tabs = HubTab.visibleTabs
         let itemWidth = size.width / CGFloat(tabs.count)
         for (index, tab) in tabs.enumerated() {
             let action = "hub:\(tab.rawValue)"
@@ -2432,6 +2528,33 @@ private extension GameScene {
         label.verticalAlignmentMode = .center
         label.position = CGPoint(x: 0, y: -1)
         container.addChild(label)
+
+        return container
+    }
+
+    func makeLoadedRoundButton() -> SKNode {
+        let container = SKNode()
+        container.name = "cycleRound"
+        container.zPosition = 20
+
+        loadedRoundBack = SKShapeNode(rectOf: CGSize(width: 56, height: 56), cornerRadius: 8)
+        loadedRoundBack.name = container.name
+        loadedRoundBack.fillColor = SKColor(red: 0.04, green: 0.07, blue: 0.09, alpha: 0.82)
+        loadedRoundBack.strokeColor = player.loadedRound.color.withAlphaComponent(0.6)
+        loadedRoundBack.lineWidth = 2
+        container.addChild(loadedRoundBack)
+
+        loadedRoundLabel = makeLabel(player.loadedRound.label, size: 24, weight: "AvenirNext-Heavy", color: player.loadedRound.color)
+        loadedRoundLabel.name = container.name
+        loadedRoundLabel.verticalAlignmentMode = .center
+        loadedRoundLabel.position = CGPoint(x: 0, y: 4)
+        container.addChild(loadedRoundLabel)
+
+        loadedRoundCooldownLabel = makeLabel("", size: 10, weight: "AvenirNext-DemiBold", color: SKColor(white: 0.66, alpha: 1))
+        loadedRoundCooldownLabel.name = container.name
+        loadedRoundCooldownLabel.verticalAlignmentMode = .center
+        loadedRoundCooldownLabel.position = CGPoint(x: 0, y: -16)
+        container.addChild(loadedRoundCooldownLabel)
 
         return container
     }
