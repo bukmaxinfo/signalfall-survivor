@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Signalfall Survivor</title>
+    <link rel="stylesheet" href="src/styles.css">
+  </head>
+  <body>
+    <main class="game-shell">
+      <section class="topbar" aria-label="Game status">
+        <div class="brand-block">
+          <p class="eyebrow">Prototype</p>
+          <h1>Signalfall Survivor</h1>
+        </div>
+        <div class="stats-grid">
+          <div class="stat">
+            <span>Time</span>
+            <strong id="timeStat">00:00</strong>
+          </div>
+          <div class="stat">
+            <span>Wave</span>
+            <strong id="waveStat">1</strong>
+          </div>
+          <div class="stat">
+            <span>Score</span>
+            <strong id="scoreStat">0</strong>
+          </div>
+          <div class="stat">
+            <span>Base</span>
+            <strong id="baseStat">100%</strong>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="startBtn" class="primary-button" type="button">Start</button>
+          <button id="pauseBtn" class="icon-button" type="button" aria-label="Pause">II</button>
+          <button id="restartBtn" class="icon-button" type="button" aria-label="Restart">R</button>
+        </div>
+      </section>
+
+      <section class="arena-wrap" aria-label="Signalfall Survivor game arena">
+        <canvas id="game" aria-label="Playable game canvas"></canvas>
+        <div id="messagePanel" class="message-panel">
+          <p class="message-kicker">Defend the wall</p>
+          <h2 id="messageTitle">Hold the broadcast</h2>
+          <p id="messageCopy">Defend Relay Seven through six minutes of Static-drawn waves and tune your loadout before dawn.</p>
+          <button id="messageBtn" class="primary-button" type="button">Deploy</button>
+        </div>
+        <div id="upgradePanel" class="upgrade-panel" aria-live="polite">
+          <div class="upgrade-heading">
+            <p>Level Up</p>
+            <h2>Choose one module</h2>
+          </div>
+          <div id="upgradeCards" class="upgrade-cards"></div>
+        </div>
+      </section>
+
+      <section class="loadout" aria-label="Current loadout">
+        <div>
+          <span>Level</span>
+          <strong id="levelStat">1</strong>
+        </div>
+        <div>
+          <span>XP</span>
+          <strong id="xpStat">0 / 8</strong>
+        </div>
+        <div>
+          <span>Fire Rate</span>
+          <strong id="rateStat">1.00x</strong>
+        </div>
+        <div>
+          <span>Modules</span>
+          <strong id="moduleStat">Core Rifle</strong>
+        </div>
+      </section>
+    </main>
+
+    <script src="src/game.js" defer></script>
+  </body>
+</html>
