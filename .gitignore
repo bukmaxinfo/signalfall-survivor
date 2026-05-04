@@ -4,3 +4,7 @@ build/
 *.xcuserstate
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
+
+# Firebase config — gitignored until App Check + Firestore Security Rules are in place.
+# See ios/StormlineSurvivor/SETUP_FIREBASE.md for re-provisioning instructions.
+GoogleService-Info.plist

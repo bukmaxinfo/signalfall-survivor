@@ -325,6 +325,7 @@ private extension GameScene {
         overlayLayer.removeAllChildren()
         setFocusX(focusX ?? size.width / 2)
         playSound("deploy.wav")
+        AnalyticsEvent.runStart(chapter: currentStage.id)
     }
 
     func togglePause() {
@@ -1652,6 +1653,7 @@ private extension GameScene {
 
     func applyUpgrade(_ upgrade: UpgradeKind) {
         player.recordUpgrade(upgrade)
+        AnalyticsEvent.levelUp(level: level, upgrade: String(describing: upgrade))
         switch upgrade {
         case .rapidCore:
             player.fireRate += 0.16
@@ -2541,6 +2543,8 @@ private extension GameScene {
         }
         save = save.normalized()
         save.write()
+        FirebaseFoundation.syncRelaySave(save)
+        AnalyticsEvent.runComplete(chapter: currentStage.id, victory: didWin, duration: elapsed, score: score)
 
         let metaHint = GameBalance.metaUpgradeHint(scrap: save.scrap, wallTier: save.wallTier, operatorRank: save.operatorRank, chipSlots: save.chipSlots)
         let progressionHint: String
@@ -2579,16 +2583,26 @@ private extension GameScene {
         }
 
         save.scrap -= cost
+        let metaTier: Int
+        let metaTypeName: String
         switch type {
         case .wall:
             save.wallTier += 1
+            metaTier = save.wallTier
+            metaTypeName = "wall"
         case .operator:
             save.operatorRank += 1
+            metaTier = save.operatorRank
+            metaTypeName = "operator"
         case .chip:
             save.chipSlots += 1
+            metaTier = save.chipSlots
+            metaTypeName = "chip"
         }
         save = save.normalized()
         save.write()
+        FirebaseFoundation.syncRelaySave(save)
+        AnalyticsEvent.metaUpgrade(type: metaTypeName, tier: metaTier)
         playSound("level_up.wav")
         showOpeningScene()
     }
